@@ -1,0 +1,64 @@
+
+name: Build ApexOS IPA from game.wasm
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Check download URL
+        env:
+          GAME_WASM_URL: ${{ secrets.GAME_WASM_URL }}
+        run: |
+          test -n "$GAME_WASM_URL" || {
+            echo "::error::Missing GAME_WASM_URL secret"
+            exit 1
+          }
+
+      - name: Install dependencies
+        run: |
+          brew install xcodegen
+          rustup toolchain install stable --profile minimal
+          rustup toolchain install 1.98.1 --profile minimal --target aarch64-apple-ios
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Download game.wasm
+        env:
+          GAME_WASM_URL: ${{ secrets.GAME_WASM_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apex-input"
+          curl -fL --retry 3 "$GAME_WASM_URL" \
+            -o "$RUNNER_TEMP/apex-input/game.wasm"
+          test -s "$RUNNER_TEMP/apex-input/game.wasm"
+          SIZE=$(stat -f%z "$RUNNER_TEMP/apex-input/game.wasm")
+          FREE=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4 * 1024}')
+          echo "WASM size: $((SIZE / 1048576)) MiB"
+          if [ "$FREE" -lt "$((SIZE * 2 + 6442450944))" ]; then
+            echo "::error::Not enough free disk space"
+            exit 1
+          fi
+
+      - name: Build IPA
+        run: |
+          bash make-ios.sh "$RUNNER_TEMP/apex-input/game.wasm" --ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ApexOS-IPA
+          path: |
+            build/ApexOS.ipa
+            build/ApexOS.ipa.sha256
+          if-no-files-found: error
+          retention-days: 7
