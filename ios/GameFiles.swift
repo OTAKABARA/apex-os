@@ -219,8 +219,7 @@ final class DropDriveDownloadStore: NSObject, ObservableObject, WKDownloadDelega
         if let data = loadResumeData(), let partial = destinationURL,
            FileManager.default.fileExists(atPath: partial.path) {
             browserError = nil
-            let download = webView.resumeDownload(fromResumeData: data, delegate: self)
-            beginTracking(download, resumed: true)
+            resumeDownload(from: data, in: webView)
             return
         }
         loadPage()
@@ -253,8 +252,7 @@ final class DropDriveDownloadStore: NSObject, ObservableObject, WKDownloadDelega
         if let data = loadResumeData(), let partial = destinationURL,
            FileManager.default.fileExists(atPath: partial.path) {
             browserError = nil
-            let download = webView.resumeDownload(fromResumeData: data, delegate: self)
-            beginTracking(download, resumed: true)
+            resumeDownload(from: data, in: webView)
         } else {
             storeResumeData(nil)
             loadPage()
@@ -291,6 +289,15 @@ final class DropDriveDownloadStore: NSObject, ObservableObject, WKDownloadDelega
     }
 
     // MARK: - Download lifecycle
+
+    private func resumeDownload(from data: Data, in webView: WKWebView) {
+        let attach: @MainActor (WKDownload) -> Void = { [weak self] download in
+            MainActor.assumeIsolated {
+                self?.beginTracking(download, resumed: true)
+            }
+        }
+        webView.resumeDownload(fromResumeData: data, completionHandler: attach)
+    }
 
     private func beginTracking(_ download: WKDownload, resumed: Bool) {
         activeDownload = download
